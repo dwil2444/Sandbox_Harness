@@ -36,9 +36,8 @@ bash -lc '
         module load apptainer || exit $?
     fi
     exec apptainer exec --containall --cleanenv \
-        --bind "$AGY_RUNTIME:/home/agy" \
+        --home "$AGY_RUNTIME:/home/agy" \
         --bind "$REPO_DIR:/workspace" \
-        --env HOME=/home/agy \
         --pwd /workspace \
         "$AGY_SANDBOX" \
         agy \

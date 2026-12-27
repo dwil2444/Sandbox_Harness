@@ -24,9 +24,10 @@ if (args[0] === 'build') {
   if (!fs.existsSync(args.at(-1))) process.exit(8);
   fs.writeFileSync(args.at(-2), JSON.stringify(args));
 } else {
-  const bind = args[args.indexOf('--bind') + 1];
-  const runtime = bind.split(':')[0];
-  const config = bind.endsWith(':/home/agy') ? runtime + '/.gemini/antigravity-cli' : runtime;
+  const homeIndex = args.indexOf('--home');
+  const mount = homeIndex !== -1 ? args[homeIndex + 1] : args[args.indexOf('--bind') + 1];
+  const runtime = mount.split(':')[0];
+  const config = homeIndex !== -1 ? runtime + '/.gemini/antigravity-cli' : runtime;
   fs.writeFileSync(process.env.CAPTURE, JSON.stringify({gemini: process.env.APPTAINERENV_GEMINI_API_KEY, args, runtime,
     config: fs.readFileSync(config + '/config.json', 'utf8'),
     sqlite: fs.existsSync(config + '/state.sqlite'),
@@ -83,7 +84,9 @@ for (const agent of ['codex', 'copilot', 'agy']) {
     assert.deepEqual(call.args.slice(-2), ['--model', 'model with spaces']);
     if (agent === 'agy') {
       assert.deepEqual(call.args.slice(-4, -2), ['agy', '--dangerously-skip-permissions']);
-      assert.ok(call.args.includes('HOME=/home/agy'));
+      assert.ok(call.args.includes('--home'));
+      assert.ok(call.args.includes(`${call.runtime}:/home/agy`));
+      assert.ok(!call.args.includes('HOME=/home/agy'));
       assert.equal(call.gemini, 'gemini-test-key');
       assert.ok(!call.args.join(' ').includes('gemini-test-key'));
     } else {
