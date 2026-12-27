@@ -1,7 +1,7 @@
 # Agent sandbox harness
 
 Build and install coding-agent CLIs in Apptainer SIF images. Codex is the default;
-GitHub Copilot CLI is also supported. Credentials stay outside the images.
+GitHub Copilot CLI and Google Antigravity CLI (`agy`) are also supported. Credentials stay outside the images.
 
 ## Layout
 
@@ -15,6 +15,10 @@ agents/
     policy/
       requirements.toml
       workspace-write-guard.mjs
+  agy/
+    agent.mk
+    agy.def
+    launcher
   copilot/
     agent.mk
     copilot.def
@@ -24,7 +28,7 @@ tests/
 ```
 
 The Makefile shares build and installation logic. Each agent owns its definition,
-standalone launcher, version settings, and any policy files. Copilot does not
+standalone launcher, version settings, and any policy files. Copilot and Antigravity do not
 install the Codex-specific hook.
 
 ## Build and install
@@ -34,6 +38,7 @@ Run from the repository root with Apptainer available on your PATH:
 ```bash
 make build                         # creates ./codex.sif
 make build AGENT=copilot            # creates ./copilot.sif
+make build AGENT=agy                # creates ./agy.sif
 ```
 
 On the server, build and install the selected image and launcher:
@@ -41,6 +46,7 @@ On the server, build and install the selected image and launcher:
 ```bash
 make server_build                  # ~/.local/share/codex.sif and ~/bin/codex
 make server_build AGENT=copilot     # ~/.local/share/copilot.sif and ~/bin/copilot
+make server_build AGENT=agy         # ~/.local/share/agy.sif and ~/bin/agy
 ```
 
 `server_build` loads the Apptainer environment module if needed. It retains the
@@ -48,7 +54,10 @@ built SIF in the repository and copies the standalone launcher to `~/bin` with
 executable permissions. Ensure `~/bin` is on your PATH. `slurm_build` is an alias
 for `server_build`.
 
-Choose a version with `AGENT_VERSION`; existing agent-specific version variables
+Antigravity uses [Google’s installer](https://antigravity.google/cli/install.sh) during the build.
+It only supports `latest`. Rebuild to update the binary in the read-only image.
+
+For Codex and Copilot, choose a version with `AGENT_VERSION`; existing agent-specific version variables
 also work:
 
 ```bash
@@ -89,12 +98,13 @@ After `server_build`:
 ```bash
 ~/bin/codex /path/to/repo
 ~/bin/copilot /path/to/repo
+~/bin/agy /path/to/repo
 make server_run AGENT=copilot REPO_DIR=/path/to/repo
 ```
 
 Launchers use the current directory if no initial directory argument is supplied,
 and forward remaining arguments to the CLI. They load the Apptainer module if
-Apptainer is not already available. Both use `--containall --cleanenv`, mount the
+Apptainer is not already available. All use `--containall --cleanenv`, mount the
 selected repository at `/workspace`, and run there.
 
 For a local build that has not been installed:
@@ -102,10 +112,11 @@ For a local build that has not been installed:
 ```bash
 AGENT_SANDBOX="$PWD/codex.sif" ./agents/codex/launcher /path/to/repo
 AGENT_SANDBOX="$PWD/copilot.sif" ./agents/copilot/launcher /path/to/repo
+AGENT_SANDBOX="$PWD/agy.sif" ./agents/agy/launcher /path/to/repo
 ```
 
-`AGENT_SANDBOX` overrides either launcher's image. `CODEX_SANDBOX` and
-`COPILOT_SANDBOX` also work for their respective agents.
+`AGENT_SANDBOX` overrides any launcher's image. `CODEX_SANDBOX`,
+`COPILOT_SANDBOX`, and `AGY_SANDBOX` also work for their respective agents.
 
 ## Configuration and authentication
 
@@ -114,6 +125,13 @@ directory mounted at `/home/codex/.codex`. The Copilot launcher similarly copies
 `${COPILOT_HOME:-$HOME/.copilot}` to `/home/copilot/.copilot`. SQLite files and IPC
 state are excluded. Temporary directories are removed when the CLI exits;
 configuration changes and new login/session state are not copied back to the host.
+
+The agy launcher copies `${AGY_HOME:-$HOME/.gemini/antigravity-cli}` into
+`/home/agy/.gemini/antigravity-cli` in a temporary home with the same exclusions.
+Host keyring credentials are unavailable. Sign in interactively each session or
+set `"modelProvider": "gemini"` in that host directory's `settings.json` and
+export `GEMINI_API_KEY`. The launcher forwards the key through the environment.
+See [Google’s authentication guide](https://antigravity.google/docs/install/?tab=cli).
 
 Copilot's extraction cache is also placed inside its writable temporary runtime
 directory using `XDG_CACHE_HOME` and `COPILOT_CACHE_HOME`. Its build test uses a
@@ -151,7 +169,8 @@ not forward the SSH agent automatically.
 ## Permissions and hooks
 
 The Codex launcher uses `--sandbox danger-full-access --ask-for-approval never`.
-Copilot uses `--allow-all`. Apptainer's mount namespace and host bind permissions
+Copilot uses `--allow-all` and agy uses `--dangerously-skip-permissions`.
+These flags auto-approve tool calls. Apptainer's mount namespace and host bind permissions
 provide the outer isolation boundary. Only bind the repository and configuration
 that the agent needs; do not bind the host root filesystem.
 
@@ -163,7 +182,7 @@ writes outside `/workspace` and dynamic targets it cannot verify. It is an early
 policy check, not a replacement for container isolation.
 
 The build checks hook syntax and configuration-file presence; these checks do not
-prove that a particular Codex release loads and invokes the hook. Copilot has no
+prove that a particular Codex release loads and invokes the hook. Copilot and agy have no
 equivalent managed write hook configured by this repository.
 
 ## Add another agent

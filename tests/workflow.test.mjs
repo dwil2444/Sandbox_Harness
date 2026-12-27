@@ -26,9 +26,10 @@ if (args[0] === 'build') {
 } else {
   const bind = args[args.indexOf('--bind') + 1];
   const runtime = bind.split(':')[0];
-  fs.writeFileSync(process.env.CAPTURE, JSON.stringify({args, runtime,
-    config: fs.readFileSync(runtime + '/config.json', 'utf8'),
-    sqlite: fs.existsSync(runtime + '/state.sqlite'),
+  const config = bind.endsWith(':/home/agy') ? runtime + '/.gemini/antigravity-cli' : runtime;
+  fs.writeFileSync(process.env.CAPTURE, JSON.stringify({gemini: process.env.APPTAINERENV_GEMINI_API_KEY, args, runtime,
+    config: fs.readFileSync(config + '/config.json', 'utf8'),
+    sqlite: fs.existsSync(config + '/state.sqlite'),
     cache: fs.existsSync(runtime + '/.cache/copilot'),
     token: process.env.APPTAINERENV_COPILOT_GITHUB_TOKEN}));
   process.exit(Number(process.env.CLI_EXIT || 0));
@@ -41,18 +42,19 @@ if (args[0] === 'build') {
 function run(command, args, f, extra = {}) {
   return spawnSync(command, args, {cwd: f.repo, env: {...f.env, ...extra}, encoding: 'utf8'});
 }
-for (const agent of ['codex', 'copilot']) {
+for (const agent of ['codex', 'copilot', 'agy']) {
   test(`${agent}: builds locally, installs independently, and preserves version selection`, t => {
     const f = fixture(t);
     const home = path.join(f.root, 'install');
     const sif = path.join(f.root, 'images', agent + '.sif');
-    const args = [`AGENT=${agent}`, `HOME=${home}`, `SLURM_SANDBOX=${sif}`, 'AGENT_VERSION=1.2.3'];
+    const version = agent === 'agy' ? 'latest' : '1.2.3';
+    const args = [`AGENT=${agent}`, `HOME=${home}`, `SLURM_SANDBOX=${sif}`, `AGENT_VERSION=${version}`];
     let result = run('make', ['build', ...args], f);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(existsSync(home), false);
     const output = path.join(f.repo, agent + '.sif');
     const build = JSON.parse(readFileSync(output));
-    assert.ok(build.includes(`${agent.toUpperCase()}_VERSION=1.2.3`));
+    assert.ok(build.includes(`${agent.toUpperCase()}_VERSION=${version}`));
     assert.ok(!build.includes('--sandbox'));
     result = run('make', ['server_build', ...args], f);
     assert.equal(result.status, 0, result.stderr);
@@ -73,13 +75,20 @@ for (const agent of ['codex', 'copilot']) {
     const sif = path.join(f.root, 'test.sif'); writeFileSync(sif, 'mock');
     const capture = path.join(f.root, 'capture.json');
     const env = {AGENT_SANDBOX: sif, [`${agent.toUpperCase()}_HOME`]: config,
-      CAPTURE: capture, CLI_EXIT: '19', COPILOT_GITHUB_TOKEN: 'test-token'};
+      CAPTURE: capture, CLI_EXIT: '19', GEMINI_API_KEY: 'gemini-test-key', COPILOT_GITHUB_TOKEN: 'test-token'};
     const launcher = `./agents/${agent}/launcher`;
     const result = run(launcher, [f.repo, '--model', 'model with spaces'], f, env);
     assert.equal(result.status, 19, result.stderr);
     const call = JSON.parse(readFileSync(capture));
     assert.deepEqual(call.args.slice(-2), ['--model', 'model with spaces']);
-    assert.ok(call.args.includes(agent === 'codex' ? 'danger-full-access' : '--allow-all'));
+    if (agent === 'agy') {
+      assert.deepEqual(call.args.slice(-4, -2), ['agy', '--dangerously-skip-permissions']);
+      assert.ok(call.args.includes('HOME=/home/agy'));
+      assert.equal(call.gemini, 'gemini-test-key');
+      assert.ok(!call.args.join(' ').includes('gemini-test-key'));
+    } else {
+      assert.ok(call.args.includes(agent === 'codex' ? 'danger-full-access' : '--allow-all'));
+    }
     assert.ok(call.args.includes(`${f.repo}:/workspace`));
     assert.ok(call.args.includes('--cleanenv'));
     assert.equal(call.config, '{}');

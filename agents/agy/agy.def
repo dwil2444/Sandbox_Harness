@@ -1,0 +1,33 @@
+Bootstrap: docker
+From: node:22-bookworm-slim
+
+%arguments
+    AGY_VERSION=latest
+
+%post
+    set -eu
+    if [ "{{ AGY_VERSION }}" != latest ]; then
+        echo "Google's agy installer supports only latest" >&2
+        exit 1
+    fi
+    apt-get update
+    apt-get install -y --no-install-recommends \
+        bubblewrap ca-certificates curl git jq make openssh-client procps ripgrep
+    mkdir -p /home/agy /workspace
+    install_home="$(mktemp -d /var/tmp/agy-install.XXXXXX)"
+    curl -fsSL https://antigravity.google/cli/install.sh -o "$install_home/install.sh"
+    HOME="$install_home" bash "$install_home/install.sh" --dir /usr/local/bin
+    chmod 755 /usr/local/bin/agy
+    rm -rf "$install_home"
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+
+%runscript
+    exec agy "$@"
+
+%test
+    set -eu
+    HOME="$(mktemp -d /tmp/agy-test.XXXXXX)"
+    export HOME
+    trap 'rm -rf "$HOME"' EXIT
+    agy --version

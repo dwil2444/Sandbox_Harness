@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+AGY_SANDBOX="${AGENT_SANDBOX:-${AGY_SANDBOX:-$HOME/.local/share/agy.sif}}"
+
+if [[ $# -gt 0 && -d "$1" ]]; then
+    REPO_DIR="$(cd "$1" && pwd -P)"
+    shift
+else
+    REPO_DIR="$PWD"
+fi
+
+if [[ ! -f "$AGY_SANDBOX" ]]; then
+    echo "Antigravity SIF image not found: $AGY_SANDBOX" >&2
+    exit 1
+fi
+
+AGY_HOME="${AGY_HOME:-$HOME/.gemini/antigravity-cli}"
+AGY_RUNTIME="$(mktemp -d "${TMPDIR:-/tmp}/agy-home.XXXXXX")"
+trap 'rm -rf "$AGY_RUNTIME"' EXIT
+
+config="$AGY_RUNTIME/.gemini/antigravity-cli"
+mkdir -p "$config"
+if [[ -d "$AGY_HOME" ]]; then
+    tar --exclude='*.sqlite*' --exclude='./ipc' -C "$AGY_HOME" -cf - . |
+        tar -C "$config" -xf -
+fi
+
+if [[ -n "${GEMINI_API_KEY:-}" ]]; then
+    export APPTAINERENV_GEMINI_API_KEY="$GEMINI_API_KEY"
+fi
+
+export AGY_RUNTIME REPO_DIR AGY_SANDBOX
+bash -lc '
+    if ! command -v apptainer >/dev/null 2>&1; then
+        module load apptainer || exit $?
+    fi
+    exec apptainer exec --containall --cleanenv \
+        --bind "$AGY_RUNTIME:/home/agy" \
+        --bind "$REPO_DIR:/workspace" \
+        --env HOME=/home/agy \
+        --pwd /workspace \
+        "$AGY_SANDBOX" \
+        agy \
+        --dangerously-skip-permissions \
+        "$@"
+' -- "$@"
