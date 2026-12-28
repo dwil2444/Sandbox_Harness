@@ -260,3 +260,5 @@ tmbootpicker.efi
 
 *.sif
 *.tar
+*.log
+*.err

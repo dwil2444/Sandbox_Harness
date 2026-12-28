@@ -9,7 +9,7 @@ IMAGE ?= $(AGENT)
 SLURM_SANDBOX ?= $(HOME)/.local/share/$(IMAGE).sif
 REPO_DIR ?= $(CURDIR)
 
-.PHONY: build test slurm_build server_build server_run
+.PHONY: build test slurm_build server_build server_run clean
 
 test:
 	node --test tests/*.test.mjs
@@ -29,3 +29,7 @@ slurm_build: server_build
 
 server_run:
 	AGENT_SANDBOX="$(SLURM_SANDBOX)" "./agents/$(AGENT)/launcher" "$(REPO_DIR)"
+
+
+clean:
+	rm -rf *.sif *.log *.err
